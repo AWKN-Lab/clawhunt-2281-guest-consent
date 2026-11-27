@@ -6,13 +6,29 @@ objects; "today" is always injected so tests never depend on the wall clock.
 Rules (from the platform task text):
 - A consent is valid only while valid_from <= today <= valid_until.
   A valid_until earlier than today is invalid.
+- Registration is limited to the project guest list: a consent may only
+  be registered for a guest named in the project's guest_names. An
+  unrelated person's consent is refused at registration (M4).
 - Talk / lecture projects need at least 1 valid guest consent before
   a recording may enter AI processing.
 - Live projects need every guest in guest_names to hold a valid consent.
+  A live project with an empty guest_names list never passes processing
+  (M5).
+- Recording processing additionally requires the consent to carry the
+  "voice" scope: empty scopes, or scopes without "voice", do not pass
+  the processing check (M5).
 - scopes without "clips" forbids clip-script generation; scopes without
   "episode" forbids programme-intro generation.
-- consent_status is missing / partial / complete and is recomputed
-  whenever a consent is added or deleted.
+- consent_status is missing / partial / complete. It is recomputed on
+  every read / validity decision from the injected "today", so a consent
+  that expires naturally (valid_until earlier than today) stops counting
+  as complete without any add/delete (M6). The stored value is only a
+  cache, never the source of truth.
+- Attachment intake checks the file extension, the declared size
+  (<= 10MB) and that the declared size matches the actual bytes the
+  caller supplies. The sample validates only what the caller passes in:
+  it does not inspect a real file header or real stored bytes; production
+  must use trusted object-storage metadata (M7).
 """
 from __future__ import annotations
 
@@ -37,6 +53,7 @@ class Consent:
     valid_from: date = field(default_factory=date.today)
     valid_until: date = field(default_factory=date.today)
     attachment_key: str = ""
+    attachment_size_bytes: int = 0
     recorded_by: str = ""
 
 
@@ -53,8 +70,27 @@ def is_valid(consent: Consent, today: date) -> bool:
     return consent.valid_from <= today <= consent.valid_until
 
 
+def is_effective(consent: Consent, today: date) -> bool:
+    """Date-valid AND usable for recording processing (M5).
+
+    Recording processing needs the "voice" scope: a consent with empty
+    scopes, or scopes without "voice", authorises nothing for recording
+    processing even while its dates are valid.
+    """
+    if not is_valid(consent, today):
+        return False
+    if not consent.scopes:
+        return False
+    return "voice" in consent.scopes
+
+
 def valid_consents(consents, today: date):
     return [c for c in consents if is_valid(c, today)]
+
+
+def effective_consents(consents, today: date):
+    """Consents that actually authorise recording processing."""
+    return [c for c in consents if is_effective(c, today)]
 
 
 def missing_list(project: Project, consents, today: date):
@@ -63,7 +99,7 @@ def missing_list(project: Project, consents, today: date):
     Each entry names the guest and the missing item, so the caller can
     tell the buyer exactly which guest is missing which authorisation.
     """
-    valid = valid_consents(consents, today)
+    valid = effective_consents(consents, today)
     valid_names = {c.guest_display_name for c in valid}
     entries = []
     if project.kind in ("talk", "lecture"):
@@ -73,6 +109,14 @@ def missing_list(project: Project, consents, today: date):
                 "missing": ["valid_consent"],
                 "reason": "talk_or_lecture_needs_at_least_one_valid_consent",
             })
+        return entries
+    # live: an empty guest list can never pass: nobody is verified.
+    if not project.guest_names:
+        entries.append({
+            "guest_display_name": None,
+            "missing": ["guest_list"],
+            "reason": "live_guest_list_empty",
+        })
         return entries
     # live: every guest in guest_names needs a valid consent
     for name in project.guest_names:
@@ -90,12 +134,20 @@ def can_process(project: Project, consents, today: date) -> bool:
 
 
 def compute_status(project: Project, consents, today: date) -> str:
-    """missing / partial / complete, recomputed after add/delete."""
-    valid = valid_consents(consents, today)
+    """missing / partial / complete, recomputed from "today" on every read.
+
+    Never trust a stored snapshot: callers must recompute with the
+    current injected date, so natural expiry flips complete back to
+    missing/partial with no add/delete (M6). Only effective consents
+    (date-valid and carrying "voice") count.
+    """
+    valid = effective_consents(consents, today)
     if not valid:
         return "missing"
     if project.kind in ("talk", "lecture"):
         return "complete"
+    if not project.guest_names:
+        return "missing"
     valid_names = {c.guest_display_name for c in valid}
     if all(name in valid_names for name in project.guest_names):
         return "complete"

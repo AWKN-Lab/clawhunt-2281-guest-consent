@@ -25,8 +25,8 @@ GUESTS_LIVE = ["嘉宾甲", "嘉宾乙", "嘉宾丙"]
 def payload(guest, scopes=("voice", "portrait", "episode", "clips"),
             valid_from=TODAY - timedelta(days=10), valid_until=NEXT_MONTH,
             doc_no="DOC-TEST-001", attachment_key="consents/doc-001.pdf",
-            size=1024):
-    return {
+            size=1024, content=None, actual_size=None):
+    data = {
         "guest_display_name": guest,
         "consent_doc_no": doc_no,
         "scopes": list(scopes),
@@ -36,6 +36,11 @@ def payload(guest, scopes=("voice", "portrait", "episode", "clips"),
         "attachment_size_bytes": size,
         "recorded_by": "测试登记员",
     }
+    if content is not None:
+        data["attachment_content"] = content
+    if actual_size is not None:
+        data["attachment_actual_size_bytes"] = actual_size
+    return data
 
 
 @pytest.fixture
@@ -300,3 +305,97 @@ def test_delete_unknown_consent_404(store):
 def test_post_consent_unknown_project_404(store):
     status, _ = api.post_consent(store, "proj-nope", payload("嘉宾甲"), TODAY)
     assert status == 404
+
+
+# --- M4: registration limited to the project guest list ---
+
+def test_m4_guest_not_in_project_list_rejected(store):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id, payload("路人甲"), TODAY)
+    assert status == 400
+    assert "guest_not_in_project" in body["error"]
+    assert "路人甲" in body["error"]
+
+
+def test_m4_guest_in_project_list_accepted(store):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id, payload("嘉宾甲"), TODAY)
+    assert status == 201
+    assert body["guest_display_name"] == "嘉宾甲"
+
+
+# --- M5: processing needs a non-empty scope set containing "voice";
+# --- live projects with an empty guest list never pass ---
+
+def test_m5_empty_scopes_process_refused(store):
+    project = live_project(store)
+    add(store, project.id, "嘉宾甲", scopes=())
+    add(store, project.id, "嘉宾乙")
+    add(store, project.id, "嘉宾丙")
+    status, body = api.process_project(store, project.id, TODAY)
+    assert status == 409
+    names = [m["guest_display_name"] for m in body["missing"]]
+    assert names == ["嘉宾甲"]
+
+
+def test_m5_scopes_without_voice_process_refused(store):
+    project = live_project(store)
+    add(store, project.id, "嘉宾甲",
+        scopes=("portrait", "episode", "clips"))
+    add(store, project.id, "嘉宾乙")
+    add(store, project.id, "嘉宾丙")
+    status, body = api.process_project(store, project.id, TODAY)
+    assert status == 409
+    names = [m["guest_display_name"] for m in body["missing"]]
+    assert names == ["嘉宾甲"]
+
+
+def test_m5_live_empty_guest_list_process_refused(store):
+    project = store.create_project("live", [])
+    status, body = api.process_project(store, project.id, TODAY)
+    assert status == 409
+    assert body["missing"][0]["reason"] == "live_guest_list_empty"
+
+
+# --- M6: status recomputed on read, so natural expiry shows at once ---
+
+def test_m6_status_recomputed_on_read_after_expiry(store):
+    project = store.create_project("talk", ["嘉宾甲"])
+    add(store, project.id, "嘉宾甲", valid_until=TODAY)
+    assert project.consent_status == "complete"
+    # No add/delete happens; "today" simply moves past valid_until.
+    status, body = api.process_project(store, project.id, TOMORROW)
+    assert status == 409
+    assert body["consent_status"] == "missing"
+    assert project.consent_status == "missing"
+
+
+# --- M7: declared size must match the actual bytes supplied ---
+
+def test_m7_attachment_declared_size_mismatch_rejected(store):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id,
+        payload("嘉宾甲", size=1024, content=b"x" * 2048), TODAY)
+    assert status == 400
+    assert "attachment_size_mismatch" in body["error"]
+
+
+def test_m7_attachment_declared_size_matches_actual_allowed(store):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id,
+        payload("嘉宾甲", size=2048, content=b"x" * 2048), TODAY)
+    assert status == 201
+    assert body["attachment_size_bytes"] == 2048
+
+
+def test_m7_attachment_actual_size_field_mismatch_rejected(store):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id,
+        payload("嘉宾甲", size=1024, actual_size=2048), TODAY)
+    assert status == 400
+    assert "attachment_size_mismatch" in body["error"]

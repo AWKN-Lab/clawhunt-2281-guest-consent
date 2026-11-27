@@ -22,6 +22,7 @@ def consent_to_dict(c):
         "valid_from": c.valid_from.isoformat(),
         "valid_until": c.valid_until.isoformat(),
         "attachment_key": c.attachment_key,
+        "attachment_size_bytes": c.attachment_size_bytes,
         "recorded_by": c.recorded_by,
     }
 
@@ -48,6 +49,8 @@ def delete_consent(store, project_id, consent_id, today):
     except StoreError as exc:
         return exc.status, {"error": exc.error}
     project = store.projects[project_id]
+    # M6: recompute on read; the stored snapshot alone is not trusted.
+    store.refresh_status(project, today)
     return 200, {"consent_status": project.consent_status}
 
 
@@ -55,6 +58,9 @@ def process_project(store, project_id, today):
     project = store.projects.get(project_id)
     if project is None:
         return 404, {"error": "project_not_found"}
+    # M6: recompute from "today" before answering, so natural expiry
+    # is reflected even with no add/delete since registration.
+    store.refresh_status(project, today)
     consents = store.project_consents(project_id)
     missing = domain.missing_list(project, consents, today)
     if missing:

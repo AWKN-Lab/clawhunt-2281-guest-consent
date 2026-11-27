@@ -6,4 +6,10 @@ M5 status-not-recomputed-on-add: CAUGHT
 M6 missing-list-drops-guest-name: CAUGHT
 M7 episode-gate-removed: CAUGHT
 M8 attachment-type-check-removed: CAUGHT
-MUTATION CHECK: PASS (8/8 caught)
+M9 guest-list-check-removed: CAUGHT
+M10 voice-scope-check-removed: CAUGHT
+M11 live-empty-guest-list-guard-removed: CAUGHT
+M12 status-not-recomputed-on-read: CAUGHT
+M13 attachment-size-limit-removed: CAUGHT
+M14 attachment-size-mismatch-check-removed: CAUGHT
+MUTATION CHECK: PASS (14/14 caught)

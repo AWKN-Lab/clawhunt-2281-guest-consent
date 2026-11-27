@@ -16,9 +16,20 @@ M6: missing list drops the guest name -> AC1 missing-list assertion
     must fail.
 M7: episode scope gate removed -> intro-without-episode test must fail.
 M8: attachment type check removed -> invalid-type test must fail.
+M9 (M4): guest-list check removed -> outsider registration must fail.
+M10 (M5): voice-scope check removed -> voice-less consent must fail
+    the processing check.
+M11 (M5): live empty-guest-list guard removed -> empty-list live
+    project must fail processing.
+M12 (M6): status not recomputed on read -> process after natural expiry
+    must report a non-complete status.
+M13 (M7): attachment size-limit check removed -> over-10MB declared
+    size must fail.
+M14 (M7): declared-vs-actual size check removed -> a declared size
+    that disagrees with the supplied bytes must fail.
 
 Run: python3 scripts/mutation_check.py
-Exit 0 only if all 8 mutations are caught.
+Exit 0 only if all 14 mutations are caught.
 """
 from __future__ import annotations
 
@@ -31,7 +42,7 @@ sys.path.insert(0, str(ROOT))
 
 from src import api  # noqa: E402
 from src import consent as domain  # noqa: E402
-from src.store import Store  # noqa: E402
+from src.store import Store, StoreError  # noqa: E402
 
 TODAY = date(2026, 11, 28)
 YESTERDAY = TODAY - timedelta(days=1)
@@ -40,17 +51,23 @@ GUESTS = ["嘉宾甲", "嘉宾乙", "嘉宾丙"]
 
 
 def _payload(guest, scopes=("voice", "portrait", "episode", "clips"),
-             valid_until=NEXT_MONTH, attachment_key="consents/doc-001.pdf"):
-    return {
+             valid_until=NEXT_MONTH, attachment_key="consents/doc-001.pdf",
+             size=1024, content=None, actual_size=None):
+    data = {
         "guest_display_name": guest,
         "consent_doc_no": "DOC-TEST-001",
         "scopes": list(scopes),
         "valid_from": TODAY - timedelta(days=10),
         "valid_until": valid_until,
         "attachment_key": attachment_key,
-        "attachment_size_bytes": 1024,
+        "attachment_size_bytes": size,
         "recorded_by": "测试登记员",
     }
+    if content is not None:
+        data["attachment_content"] = content
+    if actual_size is not None:
+        data["attachment_actual_size_bytes"] = actual_size
+    return data
 
 
 def _live(store):
@@ -195,13 +212,131 @@ def m7_episode_gate_removed():
 
 def m8_attachment_type_check_removed():
     orig = Store.validate_attachment
-    Store.validate_attachment = lambda self, key, size: None
+    Store.validate_attachment = lambda self, key, size, actual=None: None
     try:
         store = Store()
         project = _live(store)
         status, _ = api.post_consent(
             store, project.id,
             _payload("嘉宾甲", attachment_key="consents/doc-001.exe"), TODAY)
+        # Correct code refuses with 400; buggy code accepts with 201.
+        return status != 400
+    finally:
+        Store.validate_attachment = orig
+
+
+def m9_guest_list_check_removed():
+    orig = Store._require_guest_in_project
+    Store._require_guest_in_project = lambda self, p, g: None
+    try:
+        store = Store()
+        project = _live(store)
+        status, _ = api.post_consent(
+            store, project.id, _payload("路人甲"), TODAY)
+        # Correct code refuses the outsider with 400; buggy code
+        # registers the unrelated guest with 201.
+        return status != 400
+    finally:
+        Store._require_guest_in_project = orig
+
+
+def m10_voice_scope_check_removed():
+    orig = domain.is_effective
+    domain.is_effective = lambda c, today: domain.is_valid(c, today)
+    try:
+        store = Store()
+        project = _live(store)
+        _add(store, project.id, "嘉宾甲",
+             scopes=("portrait", "episode", "clips"))
+        _add(store, project.id, "嘉宾乙")
+        _add(store, project.id, "嘉宾丙")
+        status, _ = api.process_project(store, project.id, TODAY)
+        # Correct code returns 409 (no voice scope, not effective);
+        # buggy code returns 200.
+        return status != 409
+    finally:
+        domain.is_effective = orig
+
+
+def m11_live_empty_guest_list_guard_removed():
+    orig = domain.missing_list
+
+    def buggy(project, consents, today):
+        if project.kind == "live" and not project.guest_names:
+            return []  # empty list treated as "nothing missing"
+        return orig(project, consents, today)
+
+    domain.missing_list = buggy
+    try:
+        store = Store()
+        project = store.create_project("live", [])
+        status, _ = api.process_project(store, project.id, TODAY)
+        # Correct code returns 409; buggy code returns 200.
+        return status != 409
+    finally:
+        domain.missing_list = orig
+
+
+def m12_status_not_recomputed_on_read():
+    store = Store()
+    project = store.create_project("talk", ["嘉宾甲"])
+    _add(store, project.id, "嘉宾甲", valid_until=TODAY)
+    assert project.consent_status == "complete"
+    orig = Store.refresh_status
+    Store.refresh_status = lambda self, p, t: p.consent_status
+    try:
+        # No add/delete; "today" simply moves past valid_until.
+        status, body = api.process_project(
+            store, project.id, TODAY + timedelta(days=1))
+    finally:
+        Store.refresh_status = orig
+    # Correct code reports missing after natural expiry; buggy code
+    # still reports the stale complete snapshot.
+    return body.get("consent_status") != "missing"
+
+
+def m13_attachment_size_limit_removed():
+    orig = Store.validate_attachment
+
+    def buggy(self, key, size, actual=None):
+        import os as _os
+        ext = _os.path.splitext(key)[1].lower()
+        if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+        # size limit dropped; mismatch check dropped
+
+    Store.validate_attachment = buggy
+    try:
+        store = Store()
+        project = _live(store)
+        status, _ = api.post_consent(
+            store, project.id,
+            _payload("嘉宾甲", size=10 * 1024 * 1024 + 1), TODAY)
+        # Correct code refuses with 400; buggy code accepts with 201.
+        return status != 400
+    finally:
+        Store.validate_attachment = orig
+
+
+def m14_attachment_size_mismatch_check_removed():
+    orig = Store.validate_attachment
+
+    def buggy(self, key, size, actual=None):
+        import os as _os
+        ext = _os.path.splitext(key)[1].lower()
+        if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+        if size is None or size < 0 or size > 10 * 1024 * 1024:
+            raise StoreError(400, "attachment_too_large: %s" % size)
+        # declared-vs-actual mismatch check dropped
+
+    Store.validate_attachment = buggy
+    try:
+        store = Store()
+        project = _live(store)
+        status, _ = api.post_consent(
+            store, project.id,
+            _payload("嘉宾甲", size=1024, content=b"x" * 2048), TODAY)
         # Correct code refuses with 400; buggy code accepts with 201.
         return status != 400
     finally:
@@ -218,6 +353,12 @@ def main():
         check("M6 missing-list-drops-guest-name", m6_missing_list_drops_guest_name()),
         check("M7 episode-gate-removed", m7_episode_gate_removed()),
         check("M8 attachment-type-check-removed", m8_attachment_type_check_removed()),
+        check("M9 guest-list-check-removed", m9_guest_list_check_removed()),
+        check("M10 voice-scope-check-removed", m10_voice_scope_check_removed()),
+        check("M11 live-empty-guest-list-guard-removed", m11_live_empty_guest_list_guard_removed()),
+        check("M12 status-not-recomputed-on-read", m12_status_not_recomputed_on_read()),
+        check("M13 attachment-size-limit-removed", m13_attachment_size_limit_removed()),
+        check("M14 attachment-size-mismatch-check-removed", m14_attachment_size_mismatch_check_removed()),
     ]
     caught = sum(results)
     print("MUTATION CHECK: %s (%d/%d caught)"
