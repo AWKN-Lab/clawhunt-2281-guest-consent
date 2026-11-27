@@ -1,0 +1,17 @@
+# 嘉宾授权配置（S5-IP-005）
+scopes:
+  - voice
+  - portrait
+  - episode
+  - clips
+attachment:
+  allowed_extensions:
+    - .pdf
+    - .jpg
+    - .jpeg
+    - .png
+  max_bytes: 10485760
+consent_status_values:
+  - missing
+  - partial
+  - complete

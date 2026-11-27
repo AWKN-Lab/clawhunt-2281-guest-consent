@@ -1,0 +1,9 @@
+M1 process-skips-missing-check: CAUGHT
+M2 clips-gate-removed: CAUGHT
+M3 expiry-check-removed: CAUGHT
+M4 status-not-recomputed-on-delete: CAUGHT
+M5 status-not-recomputed-on-add: CAUGHT
+M6 missing-list-drops-guest-name: CAUGHT
+M7 episode-gate-removed: CAUGHT
+M8 attachment-type-check-removed: CAUGHT
+MUTATION CHECK: PASS (8/8 caught)
