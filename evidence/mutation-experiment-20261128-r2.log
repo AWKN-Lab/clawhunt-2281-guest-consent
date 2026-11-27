@@ -1,0 +1,309 @@
+M14 mutation experiment (real): old code + new tests
+date: 2026-11-28
+old code: src/store.py from HEAD 9a56ab96656ff26f2876a0d815c74f8366d96421
+old store.py SHA256: bb9d0a00896e270e8c8c0c1357acff3479913ecf45b91f57dc4a09704ce86aaa (matches MANIFEST entry for that HEAD)
+new tests: 15 M14 tests in tests/test_consent.py (pytest -k m14)
+command: .venv/bin/python -m pytest tests/test_consent.py -k m14
+result: 12 failed, 3 passed, 43 deselected
+breakdown: 8 failed at the target assertion (7 on 'assert status == 400' with 201 == 400, 1 on the error-code assertion 'attachment_size_type_invalid' in 'attachment_size_mismatch'); 4 failed because old code raised TypeError instead of returning 400 (declared str/list at the '<' size comparison, actual str/list in the '%d' mismatch message); 3 passed as positive controls (missing-actual declared-only 201, declared==actual 201, boundary sentence documented)
+conclusion: new M14 tests catch the old behaviour; the 4 TypeError cases prove old code had no 400 path for those types at all
+---- pytest output below ----
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/hatch/2281-mutation-r2-exp
+collected 58 items / 43 deselected / 15 selected
+
+tests/test_consent.py FFFFFFFFFFFF...                                    [100%]
+
+=================================== FAILURES ===================================
+______________ test_m14_declared_size_non_integer_rejected[True] _______________
+
+store = <src.store.Store object at 0x73f1c31c6bd0>, bad_size = True
+
+    @pytest.mark.parametrize("bad_size", [
+        True, False, 1024.5, 1024.0, "1024", None, [1024],
+    ])
+    def test_m14_declared_size_non_integer_rejected(store, bad_size):
+        project = live_project(store)
+        status, body = api.post_consent(
+            store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+>       assert status == 400
+E       assert 201 == 400
+
+tests/test_consent.py:415: AssertionError
+______________ test_m14_declared_size_non_integer_rejected[False] ______________
+
+store = <src.store.Store object at 0x73f1c31c59a0>, bad_size = False
+
+    @pytest.mark.parametrize("bad_size", [
+        True, False, 1024.5, 1024.0, "1024", None, [1024],
+    ])
+    def test_m14_declared_size_non_integer_rejected(store, bad_size):
+        project = live_project(store)
+        status, body = api.post_consent(
+            store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+>       assert status == 400
+E       assert 201 == 400
+
+tests/test_consent.py:415: AssertionError
+_____________ test_m14_declared_size_non_integer_rejected[1024.5] ______________
+
+store = <src.store.Store object at 0x73f1c31dbcb0>, bad_size = 1024.5
+
+    @pytest.mark.parametrize("bad_size", [
+        True, False, 1024.5, 1024.0, "1024", None, [1024],
+    ])
+    def test_m14_declared_size_non_integer_rejected(store, bad_size):
+        project = live_project(store)
+        status, body = api.post_consent(
+            store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+>       assert status == 400
+E       assert 201 == 400
+
+tests/test_consent.py:415: AssertionError
+_____________ test_m14_declared_size_non_integer_rejected[1024.0] ______________
+
+store = <src.store.Store object at 0x73f1c31d84d0>, bad_size = 1024.0
+
+    @pytest.mark.parametrize("bad_size", [
+        True, False, 1024.5, 1024.0, "1024", None, [1024],
+    ])
+    def test_m14_declared_size_non_integer_rejected(store, bad_size):
+        project = live_project(store)
+        status, body = api.post_consent(
+            store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+>       assert status == 400
+E       assert 201 == 400
+
+tests/test_consent.py:415: AssertionError
+______________ test_m14_declared_size_non_integer_rejected[1024] _______________
+
+store = <src.store.Store object at 0x73f1c31db110>, bad_size = '1024'
+
+    @pytest.mark.parametrize("bad_size", [
+        True, False, 1024.5, 1024.0, "1024", None, [1024],
+    ])
+    def test_m14_declared_size_non_integer_rejected(store, bad_size):
+        project = live_project(store)
+>       status, body = api.post_consent(
+            store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+
+tests/test_consent.py:413: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/api.py:32: in post_consent
+    c = store.add_consent(project_id, payload, today)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/store.py:118: in add_consent
+    self.validate_attachment(payload.get("attachment_key", ""),
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <src.store.Store object at 0x73f1c31db110>
+attachment_key = 'consents/doc-001.pdf', size_bytes = '1024'
+actual_size_bytes = None
+
+    def validate_attachment(self, attachment_key: str, size_bytes: int,
+                            actual_size_bytes=None):
+        ext = os.path.splitext(attachment_key)[1].lower()
+        if ext not in ALLOWED_ATTACHMENT_EXTS:
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+>       if size_bytes is None or size_bytes < 0:
+                                 ^^^^^^^^^^^^^^
+E       TypeError: '<' not supported between instances of 'str' and 'int'
+
+src/store.py:76: TypeError
+______________ test_m14_declared_size_non_integer_rejected[None] _______________
+
+store = <src.store.Store object at 0x73f1c31db9e0>, bad_size = None
+
+    @pytest.mark.parametrize("bad_size", [
+        True, False, 1024.5, 1024.0, "1024", None, [1024],
+    ])
+    def test_m14_declared_size_non_integer_rejected(store, bad_size):
+        project = live_project(store)
+        status, body = api.post_consent(
+            store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+>       assert status == 400
+E       assert 201 == 400
+
+tests/test_consent.py:415: AssertionError
+____________ test_m14_declared_size_non_integer_rejected[bad_size6] ____________
+
+store = <src.store.Store object at 0x73f1c323a480>, bad_size = [1024]
+
+    @pytest.mark.parametrize("bad_size", [
+        True, False, 1024.5, 1024.0, "1024", None, [1024],
+    ])
+    def test_m14_declared_size_non_integer_rejected(store, bad_size):
+        project = live_project(store)
+>       status, body = api.post_consent(
+            store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+
+tests/test_consent.py:413: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/api.py:32: in post_consent
+    c = store.add_consent(project_id, payload, today)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/store.py:118: in add_consent
+    self.validate_attachment(payload.get("attachment_key", ""),
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <src.store.Store object at 0x73f1c323a480>
+attachment_key = 'consents/doc-001.pdf', size_bytes = [1024]
+actual_size_bytes = None
+
+    def validate_attachment(self, attachment_key: str, size_bytes: int,
+                            actual_size_bytes=None):
+        ext = os.path.splitext(attachment_key)[1].lower()
+        if ext not in ALLOWED_ATTACHMENT_EXTS:
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+>       if size_bytes is None or size_bytes < 0:
+                                 ^^^^^^^^^^^^^^
+E       TypeError: '<' not supported between instances of 'list' and 'int'
+
+src/store.py:76: TypeError
+_______________ test_m14_actual_size_non_integer_rejected[True] ________________
+
+store = <src.store.Store object at 0x73f1c31db0b0>, bad_actual = True
+
+    @pytest.mark.parametrize("bad_actual", [True, "2048", 2048.0, [2048]])
+    def test_m14_actual_size_non_integer_rejected(store, bad_actual):
+        project = live_project(store)
+        status, body = api.post_consent(
+            store, project.id,
+            payload("嘉宾甲", size=2048, actual_size=bad_actual), TODAY)
+        assert status == 400
+>       assert "attachment_size_type_invalid" in body["error"]
+E       AssertionError: assert 'attachment_size_type_invalid' in 'attachment_size_mismatch: declared=2048 actual=1'
+
+tests/test_consent.py:426: AssertionError
+_______________ test_m14_actual_size_non_integer_rejected[2048] ________________
+
+store = <src.store.Store object at 0x73f1c31db740>, bad_actual = '2048'
+
+    @pytest.mark.parametrize("bad_actual", [True, "2048", 2048.0, [2048]])
+    def test_m14_actual_size_non_integer_rejected(store, bad_actual):
+        project = live_project(store)
+>       status, body = api.post_consent(
+            store, project.id,
+            payload("嘉宾甲", size=2048, actual_size=bad_actual), TODAY)
+
+tests/test_consent.py:422: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/api.py:32: in post_consent
+    c = store.add_consent(project_id, payload, today)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/store.py:118: in add_consent
+    self.validate_attachment(payload.get("attachment_key", ""),
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <src.store.Store object at 0x73f1c31db740>
+attachment_key = 'consents/doc-001.pdf', size_bytes = 2048
+actual_size_bytes = '2048'
+
+    def validate_attachment(self, attachment_key: str, size_bytes: int,
+                            actual_size_bytes=None):
+        ext = os.path.splitext(attachment_key)[1].lower()
+        if ext not in ALLOWED_ATTACHMENT_EXTS:
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+        if size_bytes is None or size_bytes < 0:
+            raise StoreError(400, "attachment_size_invalid")
+        if size_bytes > MAX_ATTACHMENT_BYTES:
+            raise StoreError(
+                400, "attachment_too_large: %d bytes" % size_bytes)
+        # M7: the declared size must match the actual bytes supplied by
+        # the caller. The sample takes the caller-supplied bytes as the
+        # truth; it does not verify a real file header or real stored
+        # bytes -- production must use object-storage metadata.
+        if actual_size_bytes is not None and actual_size_bytes != size_bytes:
+            raise StoreError(
+>               400, "attachment_size_mismatch: declared=%d actual=%d"
+                % (size_bytes, actual_size_bytes))
+E           TypeError: %d format: a real number is required, not str
+
+src/store.py:87: TypeError
+______________ test_m14_actual_size_non_integer_rejected[2048.0] _______________
+
+store = <src.store.Store object at 0x73f1c31c6780>, bad_actual = 2048.0
+
+    @pytest.mark.parametrize("bad_actual", [True, "2048", 2048.0, [2048]])
+    def test_m14_actual_size_non_integer_rejected(store, bad_actual):
+        project = live_project(store)
+        status, body = api.post_consent(
+            store, project.id,
+            payload("嘉宾甲", size=2048, actual_size=bad_actual), TODAY)
+>       assert status == 400
+E       assert 201 == 400
+
+tests/test_consent.py:425: AssertionError
+____________ test_m14_actual_size_non_integer_rejected[bad_actual3] ____________
+
+store = <src.store.Store object at 0x73f1c31c6c30>, bad_actual = [2048]
+
+    @pytest.mark.parametrize("bad_actual", [True, "2048", 2048.0, [2048]])
+    def test_m14_actual_size_non_integer_rejected(store, bad_actual):
+        project = live_project(store)
+>       status, body = api.post_consent(
+            store, project.id,
+            payload("嘉宾甲", size=2048, actual_size=bad_actual), TODAY)
+
+tests/test_consent.py:422: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/api.py:32: in post_consent
+    c = store.add_consent(project_id, payload, today)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/store.py:118: in add_consent
+    self.validate_attachment(payload.get("attachment_key", ""),
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <src.store.Store object at 0x73f1c31c6c30>
+attachment_key = 'consents/doc-001.pdf', size_bytes = 2048
+actual_size_bytes = [2048]
+
+    def validate_attachment(self, attachment_key: str, size_bytes: int,
+                            actual_size_bytes=None):
+        ext = os.path.splitext(attachment_key)[1].lower()
+        if ext not in ALLOWED_ATTACHMENT_EXTS:
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+        if size_bytes is None or size_bytes < 0:
+            raise StoreError(400, "attachment_size_invalid")
+        if size_bytes > MAX_ATTACHMENT_BYTES:
+            raise StoreError(
+                400, "attachment_too_large: %d bytes" % size_bytes)
+        # M7: the declared size must match the actual bytes supplied by
+        # the caller. The sample takes the caller-supplied bytes as the
+        # truth; it does not verify a real file header or real stored
+        # bytes -- production must use object-storage metadata.
+        if actual_size_bytes is not None and actual_size_bytes != size_bytes:
+            raise StoreError(
+>               400, "attachment_size_mismatch: declared=%d actual=%d"
+                % (size_bytes, actual_size_bytes))
+E           TypeError: %d format: a real number is required, not list
+
+src/store.py:87: TypeError
+____________ test_m14_actual_size_none_explicitly_supplied_rejected ____________
+
+store = <src.store.Store object at 0x73f1c3239340>
+
+    def test_m14_actual_size_none_explicitly_supplied_rejected(store):
+        project = live_project(store)
+        data = payload("嘉宾甲", size=2048)
+        data["attachment_actual_size_bytes"] = None
+        status, body = api.post_consent(store, project.id, data, TODAY)
+>       assert status == 400
+E       assert 201 == 400
+
+tests/test_consent.py:434: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_consent.py::test_m14_declared_size_non_integer_rejected[True]
+FAILED tests/test_consent.py::test_m14_declared_size_non_integer_rejected[False]
+FAILED tests/test_consent.py::test_m14_declared_size_non_integer_rejected[1024.5]
+FAILED tests/test_consent.py::test_m14_declared_size_non_integer_rejected[1024.0]
+FAILED tests/test_consent.py::test_m14_declared_size_non_integer_rejected[1024]
+FAILED tests/test_consent.py::test_m14_declared_size_non_integer_rejected[None]
+FAILED tests/test_consent.py::test_m14_declared_size_non_integer_rejected[bad_size6]
+FAILED tests/test_consent.py::test_m14_actual_size_non_integer_rejected[True]
+FAILED tests/test_consent.py::test_m14_actual_size_non_integer_rejected[2048]
+FAILED tests/test_consent.py::test_m14_actual_size_non_integer_rejected[2048.0]
+FAILED tests/test_consent.py::test_m14_actual_size_non_integer_rejected[bad_actual3]
+FAILED tests/test_consent.py::test_m14_actual_size_none_explicitly_supplied_rejected
+================= 12 failed, 3 passed, 43 deselected in 0.26s ==================

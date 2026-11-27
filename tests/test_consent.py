@@ -399,3 +399,69 @@ def test_m7_attachment_actual_size_field_mismatch_rejected(store):
         payload("嘉宾甲", size=1024, actual_size=2048), TODAY)
     assert status == 400
     assert "attachment_size_mismatch" in body["error"]
+
+
+# --- M14: declared size and actual length must be plain integers;
+# --- when no actual bytes/length are supplied, only the declared
+# --- size is checked (declared-only check boundary) ---
+
+@pytest.mark.parametrize("bad_size", [
+    True, False, 1024.5, 1024.0, "1024", None, [1024],
+])
+def test_m14_declared_size_non_integer_rejected(store, bad_size):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id, payload("嘉宾甲", size=bad_size), TODAY)
+    assert status == 400
+    assert "attachment_size_type_invalid" in body["error"]
+
+
+@pytest.mark.parametrize("bad_actual", [True, "2048", 2048.0, [2048]])
+def test_m14_actual_size_non_integer_rejected(store, bad_actual):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id,
+        payload("嘉宾甲", size=2048, actual_size=bad_actual), TODAY)
+    assert status == 400
+    assert "attachment_size_type_invalid" in body["error"]
+
+
+def test_m14_actual_size_none_explicitly_supplied_rejected(store):
+    project = live_project(store)
+    data = payload("嘉宾甲", size=2048)
+    data["attachment_actual_size_bytes"] = None
+    status, body = api.post_consent(store, project.id, data, TODAY)
+    assert status == 400
+    assert "attachment_size_type_invalid" in body["error"]
+
+
+def test_m14_missing_actual_bytes_declared_only_check_allowed(store):
+    # No attachment_content and no attachment_actual_size_bytes:
+    # only the declared size is checked (extension + integer + 10MB),
+    # and a legal declared size passes.
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id, payload("嘉宾甲", size=1024), TODAY)
+    assert status == 201
+    assert body["attachment_size_bytes"] == 1024
+
+
+def test_m14_declared_size_matches_actual_length_allowed(store):
+    project = live_project(store)
+    status, body = api.post_consent(
+        store, project.id,
+        payload("嘉宾甲", size=2048, actual_size=2048), TODAY)
+    assert status == 201
+    assert body["attachment_size_bytes"] == 2048
+
+
+def test_m14_missing_actual_bytes_boundary_documented():
+    # The declared-only boundary must be stated in both docs, in the
+    # exact wording the proposal quotes.
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    sentence = ("实际字节缺失时仅执行声明大小检查，"
+                "不验证真实文件头与实际存储字节数；"
+                "生产以可信对象存储元数据为准")
+    for doc in (root / "README.md", root / "data" / "consent_rules.md"):
+        assert sentence in doc.read_text(encoding="utf-8"), doc

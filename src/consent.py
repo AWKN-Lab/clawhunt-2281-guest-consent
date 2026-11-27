@@ -26,9 +26,14 @@ Rules (from the platform task text):
   cache, never the source of truth.
 - Attachment intake checks the file extension, the declared size
   (<= 10MB) and that the declared size matches the actual bytes the
-  caller supplies. The sample validates only what the caller passes in:
-  it does not inspect a real file header or real stored bytes; production
-  must use trusted object-storage metadata (M7).
+  caller supplies. Declared size and the caller-supplied actual length
+  must both be plain integers: booleans and every other non-integer
+  type are refused with 400 attachment_size_type_invalid (M14). When
+  the caller supplies neither actual bytes nor an actual length, only
+  the declared size is checked; the sample validates only what the
+  caller passes in: it does not inspect a real file header or real
+  stored bytes; production must use trusted object-storage metadata
+  (M7, M14).
 """
 from __future__ import annotations
 

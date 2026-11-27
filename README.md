@@ -19,7 +19,8 @@ attachment_key（授权书扫描件存储键）、recorded_by。
 - scopes 不含 clips 时禁止生成切片脚本；scopes 不含 episode 时禁止生成节目介绍。
 - 不满足时 POST /api/ip/projects/{id}/process 返回 409，响应体列出缺失清单（哪位嘉宾缺哪项）。
 - 新增、删除授权后自动重算项目 consent_status（missing / partial / complete）。
-- 授权书扫描件只允许 PDF / JPG / PNG，≤ 10MB；声明大小须与调用方同时传入的实际字节内容/长度一致，不一致拒绝登记（400 attachment_size_mismatch）。
+- 授权书扫描件只允许 PDF / JPG / PNG，≤ 10MB；声明大小与实际长度都须为整数（布尔值与浮点、字符串等非整数类型一律拒绝登记，400 attachment_size_type_invalid）；声明大小须与调用方同时传入的实际字节内容/长度一致，不一致拒绝登记（400 attachment_size_mismatch）。
+- 实际字节缺失时仅执行声明大小检查，不验证真实文件头与实际存储字节数；生产以可信对象存储元数据为准。
 
 ## 文件
 
@@ -29,7 +30,7 @@ attachment_key（授权书扫描件存储键）、recorded_by。
 - src/fake_time.py：可注入“今天”（测试用，不依赖系统时钟）
 - consent_config.yaml：范围、附件类型与大小上限、状态值
 - data/consent_rules.md：规则表
-- scripts/mutation_check.py：变异自证（14 个变异均须被对应检查抓住）
+- scripts/mutation_check.py：变异自证（17 个变异均须被对应检查抓住）
 - tests/test_consent.py：测试套件（含 4 条平台验收标准）
 
 ## 运行与测试
@@ -43,8 +44,8 @@ bash setup.sh
 也可直接跑：
 
 ```bash
-python3 -m pytest -q tests/ # 测试套件（43 个测试）
-python3 scripts/mutation_check.py # 变异自证（14 个变异均须被抓住）
+python3 -m pytest -q tests/ # 测试套件（58 个测试）
+python3 scripts/mutation_check.py # 变异自证（17 个变异均须被抓住）
 ```
 
 ## 验收标准对照
@@ -57,5 +58,5 @@ python3 scripts/mutation_check.py # 变异自证（14 个变异均须被抓住�
 ## 边界与接线点
 
 - 样品用内存存储与可注入“今天”，未接真实数据库与真实文件存储；生产接线时把 Store 换成 SQLAlchemy 模型与 Alembic 迁移（ip_consents 表字段与本样品一致），把 attachment_key 换成真实对象存储键，接口形状不变，接线点是 Store 与 api 层。
-- 附件校验只看扩展名、声明大小与调用方同时传入的实际字节内容/长度：样品不校验真实文件头，不校验对象存储里的实际字节数，不留存附件字节（只在登记时比对一次）；生产使用可信对象存储元数据（存储侧返回的大小与内容哈希）再做一次校验，登记时以对象存储元数据为准。
+- 附件校验只看扩展名、声明大小与调用方同时传入的实际字节内容/长度：样品不校验真实文件头，不校验对象存储里的实际字节数，不留存附件字节（只在登记时比对一次）；实际字节缺失时仅执行声明大小检查，不验证真实文件头与实际存储字节数；生产以可信对象存储元数据为准。生产使用可信对象存储元数据（存储侧返回的大小与内容哈希）再做一次校验，登记时以对象存储元数据为准。
 - 全部数据均为虚构，不含真实个人信息、企业信息与客户名称。

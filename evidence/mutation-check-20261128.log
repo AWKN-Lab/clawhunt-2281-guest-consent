@@ -12,4 +12,7 @@ M11 live-empty-guest-list-guard-removed: CAUGHT
 M12 status-not-recomputed-on-read: CAUGHT
 M13 attachment-size-limit-removed: CAUGHT
 M14 attachment-size-mismatch-check-removed: CAUGHT
-MUTATION CHECK: PASS (14/14 caught)
+M15 declared-size-type-check-removed: CAUGHT
+M16 actual-size-type-check-removed: CAUGHT
+M17 actual-bytes-made-mandatory: CAUGHT
+MUTATION CHECK: PASS (17/17 caught)

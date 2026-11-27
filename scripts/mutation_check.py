@@ -27,9 +27,20 @@ M13 (M7): attachment size-limit check removed -> over-10MB declared
     size must fail.
 M14 (M7): declared-vs-actual size check removed -> a declared size
     that disagrees with the supplied bytes must fail.
+M15 (M14): declared-size type check removed -> a boolean / float /
+    string / None declared size must fail.
+M16 (M14): actual-length type check removed -> a boolean / string /
+    float actual length must fail.
+M17 (M14): declared-only boundary removed (actual bytes made mandatory)
+    -> a legal declared size with no actual bytes supplied must fail.
+
+Numbering note: script numbers M1–M17 are the mutation-check script's
+own numbers. They overlap the GPT verdict numbers: script M9–M14 map
+to GPT M4–M7, and script M15–M17 map to GPT M14. See the per-mutation
+notes above; the GPT item is named in parentheses after each number.
 
 Run: python3 scripts/mutation_check.py
-Exit 0 only if all 14 mutations are caught.
+Exit 0 only if all 17 mutations are caught.
 """
 from __future__ import annotations
 
@@ -42,7 +53,7 @@ sys.path.insert(0, str(ROOT))
 
 from src import api  # noqa: E402
 from src import consent as domain  # noqa: E402
-from src.store import Store, StoreError  # noqa: E402
+from src.store import Store, StoreError, _UNSET  # noqa: E402
 
 TODAY = date(2026, 11, 28)
 YESTERDAY = TODAY - timedelta(days=1)
@@ -343,6 +354,94 @@ def m14_attachment_size_mismatch_check_removed():
         Store.validate_attachment = orig
 
 
+def m15_declared_size_type_check_removed():
+    orig = Store.validate_attachment
+
+    def buggy(self, key, size, actual=None):
+        import os as _os
+        ext = _os.path.splitext(key)[1].lower()
+        if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+        if size is None or size < 0 or size > 10 * 1024 * 1024:
+            raise StoreError(400, "attachment_too_large: %s" % size)
+        # declared-size type check dropped (bool / float / str pass)
+
+    Store.validate_attachment = buggy
+    try:
+        store = Store()
+        project = _live(store)
+        status, _ = api.post_consent(
+            store, project.id,
+            _payload("嘉宾甲", size=True), TODAY)
+        # Correct code refuses a boolean declared size with 400
+        # attachment_size_type_invalid; buggy code accepts with 201
+        # (True behaves as the integer 1).
+        return status != 400
+    finally:
+        Store.validate_attachment = orig
+
+
+def m16_actual_size_type_check_removed():
+    orig = Store.validate_attachment
+
+    def buggy(self, key, size, actual=None):
+        import os as _os
+        ext = _os.path.splitext(key)[1].lower()
+        if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+        if size is None or size < 0 or size > 10 * 1024 * 1024:
+            raise StoreError(400, "attachment_too_large: %s" % size)
+        # actual-length type check dropped; mismatch check kept
+        if actual is not None and actual != size:
+            raise StoreError(400, "attachment_size_mismatch")
+
+    Store.validate_attachment = buggy
+    try:
+        store = Store()
+        project = _live(store)
+        status, _ = api.post_consent(
+            store, project.id,
+            _payload("嘉宾甲", size=1, actual_size=True), TODAY)
+        # Correct code refuses a boolean actual length with 400
+        # attachment_size_type_invalid; buggy code accepts with 201
+        # (True == 1, so the mismatch check passes).
+        return status != 400
+    finally:
+        Store.validate_attachment = orig
+
+
+def m17_actual_bytes_made_mandatory():
+    orig = Store.validate_attachment
+
+    def buggy(self, key, size, actual=None):
+        import os as _os
+        ext = _os.path.splitext(key)[1].lower()
+        if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
+            raise StoreError(400, "attachment_type_not_allowed: %s" % ext)
+        if isinstance(size, bool) or not isinstance(size, int):
+            raise StoreError(400, "attachment_size_type_invalid")
+        if size < 0 or size > 10 * 1024 * 1024:
+            raise StoreError(400, "attachment_too_large: %s" % size)
+        # declared-only boundary dropped: actual bytes are required
+        # (_UNSET is the "caller supplied no actual bytes" marker)
+        if actual is None or actual is _UNSET:
+            raise StoreError(400, "attachment_actual_required")
+
+    Store.validate_attachment = buggy
+    try:
+        store = Store()
+        project = _live(store)
+        status, _ = api.post_consent(
+            store, project.id,
+            _payload("嘉宾甲", size=1024), TODAY)
+        # Correct code runs only the declared-size check when no
+        # actual bytes are supplied and accepts with 201; buggy code
+        # demands actual bytes and refuses with 400.
+        return status != 201
+    finally:
+        Store.validate_attachment = orig
+
+
 def main():
     results = [
         check("M1 process-skips-missing-check", m1_process_skips_missing_check()),
@@ -359,6 +458,9 @@ def main():
         check("M12 status-not-recomputed-on-read", m12_status_not_recomputed_on_read()),
         check("M13 attachment-size-limit-removed", m13_attachment_size_limit_removed()),
         check("M14 attachment-size-mismatch-check-removed", m14_attachment_size_mismatch_check_removed()),
+        check("M15 declared-size-type-check-removed", m15_declared_size_type_check_removed()),
+        check("M16 actual-size-type-check-removed", m16_actual_size_type_check_removed()),
+        check("M17 actual-bytes-made-mandatory", m17_actual_bytes_made_mandatory()),
     ]
     caught = sum(results)
     print("MUTATION CHECK: %s (%d/%d caught)"
