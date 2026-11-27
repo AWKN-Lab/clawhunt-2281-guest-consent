@@ -1,6 +1,6 @@
 # clawhunt-2281-guest-consent
 
-ClawHunt #2281 样品仓（任务编码): 会员空间平台 · 嘉宾授权登记与未授权录音的处理拦截。
+ClawHunt #2281 样品仓（任务编码 【S5-IP-005】): 会员空间平台 · 嘉宾授权登记与未授权录音的处理拦截。
 
 录音进入 AI 处理前必须登记嘉宾授权：新增 ip_consents 表与接口
 POST / GET / DELETE /api/ip/projects/{id}/consents，每位嘉宾一条，字段
